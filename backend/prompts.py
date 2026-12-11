@@ -15,6 +15,8 @@ def build_prompt(
     start_week: int = 1,
     revise: bool = False,
     weak_topics: list[str] | None = None,
+    hours_per_week: int = 5,
+    language: str = "English",
 ) -> str:
     """Build the curriculum generation prompt demanding strict JSON output."""
     end_week = start_week + weeks - 1
@@ -44,9 +46,13 @@ def build_prompt(
         f"- 'answer' must be the 0-based index (0 to 3) of the correct option.\n"
         f"- Spread correct answers across different positions (0, 1, 2, 3).\n"
         f"- 'topic' must be one of that week's topics.\n"
+        f"Write all text values in {language}. Keep JSON keys and difficulty values in English. "
+        f"The tasks of a week should fit about {hours_per_week} hours of work. "
+        f"Each question must include an explanation of the answer in 1-2 sentences. "
+        f"Each week must include resources: exactly three short search queries without URLs. "
         f"Respond with ONLY valid JSON matching this exact schema (no markdown, no extra text):\n"
         f'{{"title": "...", "weeks": [{{"week": {start_week}, "theme": "...", "topics": ["..."], '
-        f'"difficulty": "{level}", "assignment": {{"title": "...", "tasks": ["...", "...", "..."], '
+        f'"resources": ["...", "...", "..."], "difficulty": "{level}", "assignment": {{"title": "...", "tasks": ["...", "...", "..."], '
         f'"rubric": ["...", "..."]}}, '
-        f'"quiz": [{{"question": "...", "options": ["...", "...", "...", "..."], "answer": 0, "topic": "..."}}]}}]}}'
+        f'"quiz": [{{"question": "...", "options": ["...", "...", "...", "..."], "answer": 0, "explanation": "...", "topic": "..."}}]}}]}}'
     )

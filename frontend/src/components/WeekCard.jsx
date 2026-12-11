@@ -1,3 +1,5 @@
+import WeekWork from "../WeekWork";
+import {request} from "../api";
 import { useState } from "react";
 import QuizPanel from "./QuizPanel.jsx";
 
@@ -5,6 +7,7 @@ export default function WeekCard({
   week,
   planId,
   totalWeeks,
+  setPlan,
   onAdapt,
   onSubmitQuiz,
 }) {
@@ -99,11 +102,7 @@ export default function WeekCard({
 
       <section className="week-section">
         <h4>Assignment: {assignment.title}</h4>
-        <ol>
-          {tasks.map((task, idx) => (
-            <li key={idx}>{task}</li>
-          ))}
-        </ol>
+        <WeekWork week={week} planId={planId} setPlan={setPlan}/>
       </section>
 
       <section className="week-section">
@@ -119,6 +118,7 @@ export default function WeekCard({
         key={`${planId}-${week.week}`}
         planId={planId}
         week={week}
+        onStart={async()=>{if(week.status==="not_started")setPlan(await request("/api/plans/"+planId+"/weeks/"+week.week,{method:"PATCH",body:JSON.stringify({status:"in_progress"})}));}}
         onSubmitQuiz={onSubmitQuiz}
       />
 

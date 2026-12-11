@@ -1,6 +1,9 @@
 """FastAPI application for the AI-Powered Adaptive Curriculum & Assignment Generator."""
 
+import secrets
 import copy
+from fastapi.responses import Response
+from learning import activity, calendar, decorate, grade, now as timestamp, prepare
 import os
 from pathlib import Path
 from pymongo.errors import PyMongoError
@@ -22,7 +25,7 @@ from workspace import router as workspace_router, Profile
 from adaptive import decide_next_level
 from database import get_db, serialize_plan
 from prompts import build_prompt
-from schemas import PlanTitle, AdaptRequest, PlanCreate, QuizSubmit
+from schemas import WeekPatch, PlanTitle, AdaptRequest, PlanCreate, QuizSubmit
 from utils import extract_json, validate_curriculum
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -87,14 +90,15 @@ def public_plan(doc: dict) -> dict:
     """Serialize a plan document and strip the quiz answer key before returning to clients."""
     plan = serialize_plan(copy.deepcopy(doc))
     plan.pop("owner", None)
+    plan.pop("owner_id", None)
     for week in plan.get("weeks", []):
         if isinstance(week, dict) and isinstance(week.get("quiz"), list):
             week["quiz"] = [
-                {k: v for k, v in q.items() if k != "answer"}
+                {k: v for k, v in q.items() if k in ("question","options","topic")}
                 for q in week["quiz"]
                 if isinstance(q, dict)
             ]
-    return plan
+    return decorate(plan)
 
 
 @app.exception_handler(PyMongoError)
@@ -120,6 +124,7 @@ def create_plan(payload: PlanCreate, owner: str = Depends(current_user), db: Dat
         goal=goal,
         weeks=payload.weeks,
         level=payload.level,
+        hours_per_week=payload.hours_per_week, language=payload.language,
     )
 
     try:
@@ -136,13 +141,15 @@ def create_plan(payload: PlanCreate, owner: str = Depends(current_user), db: Dat
     now = datetime.now(timezone.utc).isoformat()
     doc = {
         "owner": owner,
+        "owner_id": owner, "start_date":payload.start_date.isoformat() if payload.start_date else None,
+        "days_per_week":payload.days_per_week, "hours_per_week":payload.hours_per_week, "language":payload.language,
         "topic": payload.topic,
         "goal": goal,
         "start_level": payload.level,
         "level": payload.level,
         "total_weeks": payload.weeks,
         "title": data.get("title") or f"{payload.topic} Study Plan",
-        "weeks": data["weeks"],
+        "weeks": prepare(data["weeks"]),
         "history": [],
         "created_at": now,
         "updated_at": now,
@@ -150,17 +157,19 @@ def create_plan(payload: PlanCreate, owner: str = Depends(current_user), db: Dat
 
     result = db.plans.insert_one(doc)
     doc["_id"] = result.inserted_id
+    activity(db,owner,result.inserted_id,"plan_created")
     return public_plan(doc)
 
 
 @app.get("/api/plans")
 def list_plans(owner: str = Depends(current_user), db: Database = Depends(get_db)):
     """List saved plans (summary fields), newest first."""
-    cursor = db.plans.find(
-        {"owner": owner},
-        {"title": 1, "topic": 1, "level": 1, "total_weeks": 1, "created_at": 1},
-    ).sort("created_at", -1)
-    return [serialize_plan(doc) for doc in cursor]
+    result = []
+    for p in db.plans.find({"owner":owner},{"title":1,"topic":1,"level":1,"total_weeks":1,"updated_at":1,"created_at":1,"weeks.status":1}).sort("updated_at",-1):
+        weeks = p.pop("weeks",[])
+        p["progress"] = round(100*sum(w.get("status")=="completed" for w in weeks)/p["total_weeks"])
+        result.append(serialize_plan(p))
+    return result
 
 
 @app.get("/api/plans/{plan_id}")
@@ -198,50 +207,21 @@ def submit_quiz(
     if target_week.get("quiz_result"):
         raise HTTPException(status_code=409, detail="Quiz already submitted.")
 
-    quiz = target_week.get("quiz", [])
-    correct = 0
-    weak_topics: list[str] = []
-    review: list[dict] = []
-
-    for q_item, submitted_idx in zip(quiz, payload.answers):
-        correct_idx = q_item["answer"]
-        is_correct = submitted_idx == correct_idx
-        review.append({"correct": is_correct, "correct_answer": correct_idx})
-        if is_correct:
-            correct += 1
-        else:
-            q_topic = q_item.get("topic")
-            if q_topic and q_topic not in weak_topics:
-                weak_topics.append(q_topic)
-
-    score = round(correct / 5 * 100)
-    now = datetime.now(timezone.utc).isoformat()
-    quiz_result = {
-        "score": score,
-        "correct": correct,
-        "total": 5,
-        "weak_topics": weak_topics,
-        "at": now,
-    }
+    result = grade(target_week,payload.answers)
+    now = timestamp()
+    quiz_result = {k:v for k,v in result.items() if k!="review"}
+    quiz_result["at"] = now
 
     write = db.plans.update_one(
         {"_id": oid, "owner": owner, "updated_at": plan.get("updated_at")},
-        {"$set": {f"weeks.{target_idx}.quiz_result": quiz_result, "updated_at": now}},
+        {"$set": {f"weeks.{target_idx}.quiz_result": quiz_result, f"weeks.{target_idx}.status":"completed" if target_week.get("status")=="completed" else "in_progress", "updated_at": now}},
     )
     if not write.matched_count:
         raise HTTPException(409, "Plan changed. Reload and try again.")
 
     updated_doc = db.plans.find_one({"_id": oid, "owner": owner})
-    return {
-        "result": {
-            "score": score,
-            "correct": correct,
-            "total": 5,
-            "weak_topics": weak_topics,
-            "review": review,
-        },
-        "plan": public_plan(updated_doc),
-    }
+    activity(db,owner,oid,"quiz_submitted")
+    return {"result":result,"plan":public_plan(updated_doc)}
 
 
 @app.post("/api/plans/{plan_id}/adapt")
@@ -297,6 +277,7 @@ def adapt_plan(plan_id: str, payload: AdaptRequest, owner: str = Depends(current
         start_week=payload.completed_week + 1,
         revise=revise,
         weak_topics=weak_topics,
+        hours_per_week=plan.get("hours_per_week",5), language=plan.get("language","English"),
     )
 
     try:
@@ -311,7 +292,9 @@ def adapt_plan(plan_id: str, payload: AdaptRequest, owner: str = Depends(current
         raise generation_error(exc) from exc
 
     kept_weeks = [w for w in plan["weeks"] if w["week"] <= payload.completed_week]
-    updated_weeks = kept_weeks + data["weeks"]
+    newly_completed = completed_week_obj.get("status") != "completed"
+    completed_week_obj.update(status="completed",completed_at=completed_week_obj.get("completed_at") or timestamp())
+    updated_weeks = kept_weeks + prepare(data["weeks"])
     now = datetime.now(timezone.utc).isoformat()
 
     history_entry = {
@@ -341,6 +324,9 @@ def adapt_plan(plan_id: str, payload: AdaptRequest, owner: str = Depends(current
     if not write.matched_count:
         raise HTTPException(409, "Plan changed. Reload and try again.")
     updated_doc = db.plans.find_one({"_id": oid, "owner": owner})
+    activity(db,owner,oid,"plan_adapted")
+    if newly_completed:
+        activity(db,owner,oid,"week_completed")
     return {"decision": decision, "plan": public_plan(updated_doc)}
 
 
@@ -378,10 +364,10 @@ def get_progress(plan_id: str, owner: str = Depends(current_user), db: Database 
     for h in history:
         levels.append({"after_week": h["completed_week"], "level": h["new_level"]})
 
-    weeks_completed = len(scores)
+    weeks_completed = sum(w.get("status")=="completed" for w in plan["weeks"])
     average_score = (
-        round(sum(s["score"] for s in scores) / weeks_completed)
-        if weeks_completed > 0
+        round(sum(s["score"] for s in scores) / len(scores))
+        if scores
         else None
     )
 
@@ -417,6 +403,7 @@ def delete_plan(plan_id: str, owner: str = Depends(current_user), db: Database =
     result = db.plans.delete_one({"_id": oid, "owner": owner})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Plan not found.")
+    db.shares.delete_one({"_id":oid,"user_id":owner})
     return {"deleted": True, "id": plan_id}
 
 
@@ -441,12 +428,101 @@ def rename_plan(plan_id: str, payload: PlanTitle, owner: str = Depends(current_u
     return public_plan(db.plans.find_one(key))
 
 
+def owned(plan_id, owner, db):
+    p = db.plans.find_one({"_id":_parse_object_id(plan_id),"owner":owner})
+    if not p:
+        raise HTTPException(404,"Plan not found.")
+    return p
+
+
+def find_week(p, number):
+    for index,w in enumerate(p["weeks"]):
+        if w["week"] == number:
+            return index,w
+    raise HTTPException(404,"Week not found.")
+
+
+@app.patch("/api/plans/{plan_id}/weeks/{week}")
+def patch_week(plan_id: str, week: int, body: WeekPatch, owner: str=Depends(current_user), db: Database=Depends(get_db)):
+    p = owned(plan_id,owner,db)
+    idx,w = find_week(p,week)
+    changes = body.model_dump(exclude_unset=True)
+    if not changes or None in changes.values():
+        raise HTTPException(422,"Provide task_done, status or notes.")
+    events = []
+    if "task_done" in changes:
+        tasks = changes["task_done"]
+        if len(tasks) != len(w["assignment"]["tasks"]):
+            raise HTTPException(422,"Provide one checkbox value per assignment task.")
+        old = w.get("task_done",[False]*len(tasks))
+        if any(new and not prev for prev,new in zip(old,tasks)):
+            events.append("task_checked")
+        if any(tasks) and w.get("status","not_started") == "not_started":
+            changes.setdefault("status","in_progress")
+    if "status" in changes:
+        if changes["status"] == "completed":
+            changes["completed_at"] = w.get("completed_at") or timestamp()
+            if w.get("status") != "completed":
+                events.append("week_completed")
+        else:
+            changes["completed_at"] = None
+    updates = {f"weeks.{idx}.{k}":v for k,v in changes.items()}
+    updates["updated_at"] = timestamp()
+    key = {"_id":p["_id"],"owner":owner}
+    result = db.plans.update_one({**key,"updated_at":p.get("updated_at")},{"$set":updates})
+    if not result.matched_count:
+        raise HTTPException(409,"Plan changed. Reload and try again.")
+    for kind in events:
+        activity(db,owner,p["_id"],kind)
+    return public_plan(db.plans.find_one(key))
+
+
+@app.post("/api/plans/{plan_id}/weeks/{week}/quiz/practice")
+def practice(plan_id: str, week: int, body: QuizSubmit, owner: str=Depends(current_user), db: Database=Depends(get_db)):
+    _,w = find_week(owned(plan_id,owner,db),week)
+    if not w.get("quiz_result"):
+        raise HTTPException(409,"Complete the graded quiz before practice.")
+    return {"result":grade(w,body.answers)}
+
+
+@app.get("/api/plans/{plan_id}/calendar.ics")
+def export_calendar(plan_id: str,owner: str=Depends(current_user),db: Database=Depends(get_db)):
+    p = owned(plan_id,owner,db)
+    if not p.get("start_date"):
+        raise HTTPException(400,"A start date is required for calendar export.")
+    return Response(calendar(p),media_type="text/calendar",headers={"Content-Disposition":'attachment; filename="pathwise.ics"'})
+
+
+@app.post("/api/plans/{plan_id}/share")
+def enable_share(plan_id: str, owner: str=Depends(current_user),db: Database=Depends(get_db)):
+    p = owned(plan_id,owner,db)
+    doc = db.shares.find_one_and_update({"_id":p["_id"],"user_id":owner},{"$setOnInsert":{"token":secrets.token_urlsafe(24)}},upsert=True,return_document=True)
+    return {"token":doc["token"]}
+
+
+@app.delete("/api/plans/{plan_id}/share")
+def disable_share(plan_id: str,owner: str=Depends(current_user),db: Database=Depends(get_db)):
+    p = owned(plan_id,owner,db)
+    db.shares.delete_one({"_id":p["_id"],"user_id":owner})
+    return {"disabled":True}
+
+
+@app.get("/api/shared/{token}")
+def shared(token: str, db: Database=Depends(get_db)):
+    link = db.shares.find_one({"token":token})
+    p = db.plans.find_one({"_id":link["_id"],"owner":link["user_id"]}) if link else None
+    if not p:
+        raise HTTPException(404,"Shared plan unavailable.")
+    return {"title":p["title"],"weeks":[{k:w[k] for k in ("week","theme","topics","assignment")} for w in p["weeks"]]}
+
+
 # Serve the compiled React application and API on one origin in local mode.
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 if (DIST / "index.html").is_file():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
     @app.get("/", include_in_schema=False)
+    @app.get("/shared/{token}", include_in_schema=False)
     @app.get("/home", include_in_schema=False)
     @app.get("/library", include_in_schema=False)
     @app.get("/settings", include_in_schema=False)

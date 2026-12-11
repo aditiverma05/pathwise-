@@ -1,9 +1,12 @@
+import {request} from "../api";
 import { useState } from "react";
 
-export default function QuizPanel({ planId, week, onSubmitQuiz }) {
+export default function QuizPanel({ planId, week, onStart, onSubmitQuiz }) {
   const quiz = Array.isArray(week.quiz) ? week.quiz : [];
   const savedResult = week.quiz_result || null;
 
+  const [practice,setPractice]=useState(false);
+  function restart(){setPractice(true);setSubmitResult(null);setAnswers(Array(5).fill(null));}
   const [answers, setAnswers] = useState(() => Array(quiz.length).fill(null));
   const [submitResult, setSubmitResult] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -13,12 +16,13 @@ export default function QuizPanel({ planId, week, onSubmitQuiz }) {
     return null;
   }
 
-  const isLocked = Boolean(savedResult || submitResult);
+  const isLocked = Boolean((savedResult && !practice) || submitResult);
   const allAnswered =
     answers.length === 5 && answers.every((val) => val !== null);
 
   function handleOptionChange(qIndex, optionIndex) {
     if (isLocked) return;
+    if(answers.every(v=>v===null)&&!practice)onStart().catch(e=>setError(e.message));
     setAnswers((prev) => {
       const next = [...prev];
       next[qIndex] = optionIndex;
@@ -33,7 +37,7 @@ export default function QuizPanel({ planId, week, onSubmitQuiz }) {
     setError("");
     setIsSubmitting(true);
     try {
-      const res = await onSubmitQuiz(planId, week.week, answers);
+      const res = practice ? await request("/api/plans/"+planId+"/weeks/"+week.week+"/quiz/practice",{method:"POST",body:JSON.stringify({answers})}) : await onSubmitQuiz(planId, week.week, answers);
       if (res && res.result) {
         setSubmitResult(res.result);
       }
@@ -45,14 +49,14 @@ export default function QuizPanel({ planId, week, onSubmitQuiz }) {
   }
 
   // After a page refresh, only quiz_result is present (no per-question review).
-  if (savedResult && !submitResult) {
+  if (savedResult && !submitResult && !practice) {
     const weakTopics = Array.isArray(savedResult.weak_topics)
       ? savedResult.weak_topics
       : [];
 
     return (
       <section className="quiz-panel">
-        <h4>Weekly Quiz</h4>
+        <h4>Weekly Quiz</h4><button onClick={restart}>Practice quiz</button>
         <p className="quiz-score-banner">
           Quiz score: {savedResult.correct}/{savedResult.total} ({savedResult.score}%)
         </p>
@@ -70,11 +74,11 @@ export default function QuizPanel({ planId, week, onSubmitQuiz }) {
   }
 
   const review = submitResult ? submitResult.review : null;
-  const activeResult = submitResult || savedResult;
+  const activeResult = submitResult || (!practice && savedResult);
 
   return (
     <section className="quiz-panel">
-      <h4>Weekly Quiz (5 Questions)</h4>
+      <h4>{practice?"Practice quiz":"Weekly quiz"} (5 questions)</h4>
 
       <form onSubmit={handleSubmit}>
         <div className="quiz-questions">
@@ -120,6 +124,7 @@ export default function QuizPanel({ planId, week, onSubmitQuiz }) {
                   })}
                 </div>
 
+                {qReview?.explanation && <p>{qReview.explanation}</p>}
                 {qReview && (
                   <p
                     className={
@@ -150,7 +155,7 @@ export default function QuizPanel({ planId, week, onSubmitQuiz }) {
       {error && <p className="inline-error">{error}</p>}
 
       {activeResult && (
-        <div className="quiz-result-box">
+        <div className="quiz-result-box"><button onClick={restart}>Practice again</button>
           <p className="quiz-score-banner">
             Quiz score: {activeResult.correct}/{activeResult.total} (
             {activeResult.score}%)

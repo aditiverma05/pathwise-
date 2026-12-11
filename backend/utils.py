@@ -111,6 +111,9 @@ def validate_curriculum(data: dict, expected_weeks: int, start_week: int = 1) ->
             if not isinstance(values, list) or not values or not all(isinstance(v, str) and v.strip() for v in values):
                 raise ValueError("Expected a list of nonempty text items.")
 
+        resources = week_item.get("resources", [])
+        if not isinstance(resources,list) or any(not isinstance(r,str) or "://" in r or len(r)>250 for r in resources):
+            raise ValueError("Resources must be short search queries.")
         quiz = week_item["quiz"]
         if not isinstance(quiz, list) or len(quiz) != 5:
             raise ValueError(f"Week {idx} quiz must be a list of 5 questions.")
@@ -120,6 +123,8 @@ def validate_curriculum(data: dict, expected_weeks: int, start_week: int = 1) ->
                 raise ValueError(f"Week {idx} quiz question {q_idx} must be a JSON object.")
             if not isinstance(q_item.get("question"), str):
                 raise ValueError(f"Week {idx} quiz question {q_idx} needs a string 'question'.")
+            if not isinstance(q_item.get("explanation",""),str):
+                raise ValueError("Invalid quiz explanation.")
             options = q_item.get("options")
             if not isinstance(options, list) or len(options) != 4 or not all(isinstance(v, str) and v.strip() for v in options):
                 raise ValueError(f"Week {idx} quiz question {q_idx} must have 4 options.")
