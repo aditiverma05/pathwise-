@@ -1,0 +1,63 @@
+:root {
+  --bg: #f7f6f0; --surface: #fffefa; --text: #192e2a; --muted: #596965;
+  --border: #d3d9cf; --primary: #215546; --primary-hover: #153e32;
+  --secondary: #395c50; --secondary-hover: #274539;
+}
+body {font-family: "Segoe UI", sans-serif;}
+a {color: var(--primary); text-underline-offset: .2em;}
+h1, h2, .brand {font-family: Georgia, serif; font-weight: 500; letter-spacing: -.045em;}
+:focus-visible {outline: 3px solid #a76e26; outline-offset: 3px;}
+.mast {display:flex; justify-content:space-between; align-items:center; padding:16px max(5vw,20px); border-bottom:1px solid var(--border); background:var(--surface);}
+.brand {display:inline-flex; align-items:center; gap:9px; font-size:2rem; line-height:1; text-decoration:none;}
+.brand span {display:grid; place-items:center; width:32px; height:32px; background:#d1e78f; color:#264936; border-radius:6px; font-family:Georgia,serif;}
+nav {display:flex; gap:clamp(12px,3vw,36px);}
+nav a {text-decoration:none; font-size:.94rem;}
+nav a[aria-current=page] {font-weight:700; text-decoration:underline;}
+.workspace {max-width:1150px; margin:auto; padding:clamp(28px,6vw,80px) 5vw;}
+.page-heading {display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:32px;}
+.workspace h1,.account h1,.account h2 {font-size:clamp(2.45rem,5vw,4.6rem); line-height:1.05; margin:.2em 0;}
+.eyebrow {font-size:.75rem; font-weight:700; letter-spacing:.13em; text-transform:uppercase;}
+.action {display:inline-block; background:var(--primary); color:white; font:inherit; font-weight:600; padding:.78em 1.25em; border:0; border-radius:6px; text-decoration:none; cursor:pointer; white-space:nowrap;}
+.action:hover {background:var(--primary-hover);}
+.action:disabled {opacity:.65;}
+.account {min-height:100svh; display:grid; grid-template-columns:1fr 1fr;}
+.cover {background:#193e34; color:#f3f4dd; position:relative; overflow:hidden; padding:clamp(28px,6vw,100px); display:flex; flex-direction:column; justify-content:space-between; gap:40px;}
+.cover .brand {color:inherit; align-self:flex-start;}
+.cover-copy>p:last-child {max-width:35ch; color:#d6e3d7;}
+.books {display:flex; align-items:end; gap:5px; height:125px; padding:0 10px; border-bottom:5px solid #a47e58; width:fit-content;}
+.books i {display:block; position:relative; height:92%; width:30px; background:#abc8b6; border-radius:3px 3px 0 0; border-block:5px double #284438;}
+.books i:before {content:""; display:block; height:12%; margin:12px 3px; border-block:2px solid #45604d;}
+.books i:nth-child(2) {height:68%; background:#d7a981; width:24px;}
+.books i:nth-child(3) {height:80%; background:#e4dfbe;}
+.books i:nth-child(4) {height:95%; background:#bad871; transform:rotate(-11deg); transform-origin:bottom;}
+.books i:nth-child(5) {height:69%; background:#809f93;}
+.account-form {align-self:center; justify-self:center; width:min(78%,420px); padding:40px 0;}
+.account h2 {font-size:clamp(2.4rem,4vw,3.5rem);}
+.account-form form {display:grid; gap:17px; margin:30px 0 20px;}
+.account-form label {display:grid; gap:6px; font-weight:600;}
+.account-form input,.form-group input,.form-group select,.form-group textarea {border:1px solid #aeb9af; border-radius:6px; padding:11px; font:inherit; width:100%; background:var(--surface);}
+.empty,.sheet,.volume,.plan-form {padding:clamp(20px,4vw,42px); border:1px solid var(--border); border-radius:12px; background:var(--surface);}
+.empty {display:flex; align-items:center; gap:clamp(24px,6vw,70px); background:#e7edda;}
+.empty h2,.volume h2 {font-size:2rem; line-height:1.2; margin:.4em 0;}
+.library {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:20px;}
+.volume {border-top:5px solid #66886b; min-width:0; overflow-wrap:anywhere; display:flex;flex-direction:column;}
+.volume h2 a {text-decoration:none;}
+.volume h2 a:hover {text-decoration:underline;}
+.volume .badge {align-self:flex-start;}
+.volume footer {margin-top:auto; border-top:1px solid var(--border); padding-top:16px; display:flex; justify-content:space-between;}
+.volume button {color:#87372d; background:none; border:0; cursor:pointer; font:inherit;}
+.plan-form,.sheet {max-width:660px;}
+.plan-form h2 {font-size:1.6rem;}
+.card {box-shadow:none;}
+.plan-view {margin-top:20px;}
+.week-card {min-width:0; overflow-wrap:anywhere;}
+@media(max-width:700px) {
+  .account {display:block;}
+  .cover {padding:24px;gap:20px;}
+  .cover h1 {font-size:2.6rem;}
+  .cover .books {display:none;}
+  .account-form {width:100%;padding:32px 24px;}
+  .empty {align-items:flex-start; flex-direction:column;}
+  .page-heading {flex-wrap:wrap;}
+  .mast {gap:10px;}
+}
