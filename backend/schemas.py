@@ -30,3 +30,7 @@ class AdaptRequest(BaseModel):
     score: Optional[int] = Field(default=None, ge=0, le=100)
     feedback: Literal["too_easy", "just_right", "too_hard"]
     weak_topics: list[WeakTopicStr] = Field(default_factory=list, max_length=10)
+
+
+class PlanTitle(BaseModel):
+    title: StrippedTopic

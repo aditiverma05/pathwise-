@@ -18,10 +18,11 @@ from fastapi.staticfiles import StaticFiles
 from groq import Groq
 from pymongo.database import Database
 
+from workspace import router as workspace_router, Profile
 from adaptive import decide_next_level
 from database import get_db, serialize_plan
 from prompts import build_prompt
-from schemas import AdaptRequest, PlanCreate, QuizSubmit
+from schemas import PlanTitle, AdaptRequest, PlanCreate, QuizSubmit
 from utils import extract_json, validate_curriculum
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -38,6 +39,7 @@ ORIGINS = [o.strip() for o in os.getenv("FRONTEND_ORIGIN", DEFAULT_ORIGINS).spli
 app = FastAPI(title="Pathwise")
 
 app.include_router(router)
+app.include_router(workspace_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -418,12 +420,39 @@ def delete_plan(plan_id: str, owner: str = Depends(current_user), db: Database =
     return {"deleted": True, "id": plan_id}
 
 
+@app.get("/api/account/export")
+def export_account(owner: str = Depends(current_user), db: Database = Depends(get_db)):
+    user = db.users.find_one({"_id":owner})
+    return {"email":owner,"display_name":user.get("display_name",owner.split("@")[0]),
+            "plans":[public_plan(p) for p in db.plans.find({"owner":owner})],
+            "activity":list(db.activity.find({"user_id":owner},{"_id":0}))}
+
+
+
+
+
+
+@app.patch("/api/plans/{plan_id}")
+def rename_plan(plan_id: str, payload: PlanTitle, owner: str = Depends(current_user), db: Database = Depends(get_db)):
+    key = {"_id":_parse_object_id(plan_id),"owner":owner}
+    result = db.plans.update_one(key,{"$set":{"title":payload.title,"updated_at":datetime.now(timezone.utc).isoformat()}})
+    if not result.matched_count:
+        raise HTTPException(404,"Plan not found.")
+    return public_plan(db.plans.find_one(key))
+
+
 # Serve the compiled React application and API on one origin in local mode.
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 if (DIST / "index.html").is_file():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
     @app.get("/", include_in_schema=False)
+    @app.get("/home", include_in_schema=False)
+    @app.get("/library", include_in_schema=False)
+    @app.get("/settings", include_in_schema=False)
+    @app.get("/how-it-works", include_in_schema=False)
+    @app.get("/progress", include_in_schema=False)
+    @app.get("/plans/{plan_id}/print", include_in_schema=False)
     @app.get("/new", include_in_schema=False)
     @app.get("/plans/{plan_id}", include_in_schema=False)
     @app.get("/login", include_in_schema=False)

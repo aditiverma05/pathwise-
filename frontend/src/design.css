@@ -4,3 +4,4 @@
 @media(max-width:740px){.menu{display:block}.mast nav{display:none;width:100%}.mast nav.open{display:flex}.cover,.hero,.card,.account-form,.week-section,.quiz-question,.adapt-panel{padding:var(--m)}.account{margin:auto}.workspace{padding-inline:var(--m)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media print{.mast,.no-print,button{display:none!important}.card{break-inside:avoid;box-shadow:none}body{background:white;color:black}}
+.heatmap{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--xs)}.heatmap span{aspect-ratio:1;border-radius:var(--xs)}table{border-collapse:collapse}th,td{text-align:left;padding:var(--s);border-bottom:1px solid var(--line)}

@@ -71,8 +71,9 @@ def login(body: Credentials, request: Request, response: Response, db: Database 
 
 
 @router.get("/me")
-def me(email: str = Depends(current_user)):
-    return {"email": email}
+def me(email: str = Depends(current_user), db: Database = Depends(get_db)):
+    user = db.users.find_one({"_id":email})
+    return {"email": email, "display_name": user.get("display_name", email.split("@")[0])}
 
 
 @router.post("/logout")
