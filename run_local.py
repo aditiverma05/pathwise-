@@ -23,12 +23,20 @@ def main():
         sys.exit("MongoDB Community Server is required for local mode.")
     data = STATE / "mongo"
     data.mkdir(parents=True, exist_ok=True)
-    mongo = subprocess.Popen([str(binary), "--bind_ip", "127.0.0.1", "--port", "27137",
-                              "--dbpath", str(data), "--logpath", str(STATE / "mongo.log"), "--logappend"])
+    mongo = None
+    with MongoClient(URI,serverSelectionTimeoutMS=500) as client:
+        try:
+            options=client.admin.command("getCmdLineOpts")
+            existing=options.get("parsed",{}).get("storage",{}).get("dbPath","")
+            if not existing or Path(existing).resolve()!=data.resolve():
+                sys.exit("Port 27137 is occupied by a different database.")
+        except ConnectionFailure:
+            mongo = subprocess.Popen([str(binary), "--bind_ip", "127.0.0.1", "--port", "27137",
+                                      "--dbpath", str(data), "--logpath", str(STATE / "mongo.log"), "--logappend"])
     try:
         with MongoClient(URI, serverSelectionTimeoutMS=500) as client:
             for _ in range(30):
-                if mongo.poll() is not None:
+                if mongo and mongo.poll() is not None:
                     sys.exit("Local MongoDB could not start. Check .local/mongo.log and port 27137.")
                 try:
                     client.admin.command("ping")
@@ -41,9 +49,9 @@ def main():
         import uvicorn
         os.environ["MONGODB_URI"] = URI
         sys.path.insert(0, str(ROOT / "backend"))
-        uvicorn.run("main:app", host="127.0.0.1", port=8000)
+        uvicorn.run("main:app", host="127.0.0.1", port=8000, access_log=False)
     finally:
-        if mongo.poll() is None:
+        if mongo and mongo.poll() is None:
             try:
                 with MongoClient(URI, serverSelectionTimeoutMS=1000) as client:
                     client.admin.command("shutdown", timeoutSecs=3)

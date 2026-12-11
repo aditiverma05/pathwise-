@@ -1,8 +1,11 @@
 """FastAPI application for the AI-Powered Adaptive Curriculum & Assignment Generator."""
 
+import time
 import secrets
 import copy
 from fastapi.responses import Response
+import previews
+from quota import reserve
 from learning import activity, calendar, decorate, grade, now as timestamp, prepare
 import os
 from pathlib import Path
@@ -21,11 +24,11 @@ from fastapi.staticfiles import StaticFiles
 from groq import Groq
 from pymongo.database import Database
 
-from workspace import router as workspace_router, Profile
+from workspace import router as workspace_router
 from adaptive import decide_next_level
 from database import get_db, serialize_plan
 from prompts import build_prompt
-from schemas import WeekPatch, PlanTitle, AdaptRequest, PlanCreate, QuizSubmit
+from schemas import Regenerate, AcceptPreview, WeekPatch, PlanTitle, AdaptRequest, PlanCreate, QuizSubmit
 from utils import extract_json, validate_curriculum
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -52,9 +55,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def security_headers(request,call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="no-referrer"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"]="no-store"
+    return response
+
+
 # Initialize Groq client lazily or with env key so tests with dummy keys can import cleanly.
 _groq_api_key = os.getenv("GROQ_API_KEY", "")
-groq_client = Groq(api_key=_groq_api_key) if _groq_api_key else None
+groq_client = Groq(api_key=_groq_api_key,max_retries=0,timeout=120) if _groq_api_key else None
 
 
 def call_llm(prompt: str) -> dict:
@@ -75,7 +89,61 @@ def call_llm(prompt: str) -> dict:
         ],
     )
     reply = response.choices[0].message.content or ""
-    return extract_json(reply)
+    data = extract_json(reply)
+    for w in data.get("weeks", []) if isinstance(data.get("weeks"),list) else []:
+        if not isinstance(w,dict) or not isinstance(w.get("resources"),list) or len(w["resources"])!=3:
+            raise ValueError("Missing resource search queries.")
+        quiz=w.get("quiz")
+        if not isinstance(quiz,list) or not all(isinstance(q,dict) and isinstance(q.get("explanation"),str) and q["explanation"].strip() for q in quiz):
+            raise ValueError("Missing quiz explanation.")
+    return data
+
+
+def request_batch(db,owner,prompt):
+    for attempt in range(3):
+        reserve(db,owner)
+        try:
+            return call_llm(prompt)
+        except APIStatusError as exc:
+            delay = exc.response.headers.get("retry-after")
+            if exc.status_code!=429 or not delay or attempt==2:
+                raise
+            try:
+                seconds=float(delay)
+            except ValueError:
+                raise exc
+            if not 0 <= seconds <= 90:
+                raise
+            time.sleep(seconds+1)
+
+
+def generate(db,owner,*,weeks,start_week=1,**settings):
+    # Small batches fit the provider output budget even with explanations.
+    result = {"weeks":[]}
+    for offset in range(0,weeks,3):
+        count = min(3,weeks-offset)
+        args = dict(settings)
+        if offset:
+            args.update(revise=False,weak_topics=[])
+        prompt = build_prompt(weeks=count,start_week=start_week+offset,**args)
+        if result["weeks"]:
+            prompt += "\nContinue after these earlier themes: "+", ".join(w["theme"] for w in result["weeks"])
+        for attempt in range(2):
+            try:
+                data = request_batch(db,owner,prompt)
+                validate_curriculum(data,count,start_week+offset)
+                break
+            except ValueError as exc:
+                if attempt:
+                    raise HTTPException(502,"The AI returned an invalid curriculum twice. Please try again.") from exc
+                prompt += "\nThe last response was invalid. Return complete JSON matching the required schema."
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise generation_error(exc) from exc
+        result.setdefault("title",data.get("title"))
+        result["weeks"].extend(data["weeks"])
+    return result
 
 
 def _parse_object_id(plan_id: str) -> ObjectId:
@@ -119,24 +187,13 @@ def generation_error(exc):
 def create_plan(payload: PlanCreate, owner: str = Depends(current_user), db: Database = Depends(get_db)):
     """Generate a week-by-week curriculum plan and store it in MongoDB."""
     goal = payload.goal.strip() or "build a strong foundation"
-    prompt = build_prompt(
+    data = generate(db,owner,
         topic=payload.topic,
         goal=goal,
         weeks=payload.weeks,
         level=payload.level,
         hours_per_week=payload.hours_per_week, language=payload.language,
     )
-
-    try:
-        data = call_llm(prompt)
-        validate_curriculum(data, payload.weeks)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"AI reply was not usable: {exc}",
-        )
-    except Exception as exc:
-        raise generation_error(exc) from exc
 
     now = datetime.now(timezone.utc).isoformat()
     doc = {
@@ -257,6 +314,11 @@ def adapt_plan(plan_id: str, payload: AdaptRequest, owner: str = Depends(current
             detail="Take the quiz first or enter a score.",
         )
 
+    if any(w["week"] > payload.completed_week and
+           (w.get("quiz_result") or w.get("notes") or w.get("status","not_started") != "not_started")
+           for w in plan["weeks"]):
+        raise HTTPException(409,"A later week already contains study work. Adapt from the latest studied week.")
+
     # Combine quiz weak topics with valid learner-selected weak topics for that week.
     quiz_weak = quiz_result.get("weak_topics", []) if quiz_result else []
     week_topics = set(completed_week_obj.get("topics", [])) if completed_week_obj else set()
@@ -269,7 +331,7 @@ def adapt_plan(plan_id: str, payload: AdaptRequest, owner: str = Depends(current
     decision["revise"] = revise
 
     remaining_weeks = total_weeks - payload.completed_week
-    prompt = build_prompt(
+    data = generate(db,owner,
         topic=plan["topic"],
         goal=plan["goal"],
         weeks=remaining_weeks,
@@ -279,17 +341,6 @@ def adapt_plan(plan_id: str, payload: AdaptRequest, owner: str = Depends(current
         weak_topics=weak_topics,
         hours_per_week=plan.get("hours_per_week",5), language=plan.get("language","English"),
     )
-
-    try:
-        data = call_llm(prompt)
-        validate_curriculum(data, remaining_weeks, payload.completed_week + 1)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"AI reply was not usable: {exc}",
-        )
-    except Exception as exc:
-        raise generation_error(exc) from exc
 
     kept_weeks = [w for w in plan["weeks"] if w["week"] <= payload.completed_week]
     newly_completed = completed_week_obj.get("status") != "completed"
@@ -491,6 +542,40 @@ def export_calendar(plan_id: str,owner: str=Depends(current_user),db: Database=D
     if not p.get("start_date"):
         raise HTTPException(400,"A start date is required for calendar export.")
     return Response(calendar(p),media_type="text/calendar",headers={"Content-Disposition":'attachment; filename="pathwise.ics"'})
+
+
+def editable_week(plan,week):
+    idx,w = find_week(plan,week)
+    if w.get("quiz_result") or w.get("status")=="completed":
+        raise HTTPException(409,"A graded or completed week cannot be replaced.")
+    return idx,w
+
+
+@app.post("/api/plans/{plan_id}/weeks/{week}/regenerate")
+def preview_week(plan_id: str, week: int, body: Regenerate, owner: str=Depends(current_user), db: Database=Depends(get_db)):
+    plan = owned(plan_id,owner,db)
+    _,w = editable_week(plan,week)
+    result = generate(db,owner,weeks=1,start_week=week,topic=plan["topic"],goal=plan["goal"],
+                      level=w["difficulty"],language=plan.get("language","English"),
+                      hours_per_week=plan.get("hours_per_week",5),instruction=body.instruction)
+    candidate = prepare(result["weeks"])[0]
+    token = previews.remember(owner,plan_id,week,plan.get("updated_at"),candidate)
+    safe = public_plan({**plan,"weeks":[candidate]})["weeks"][0]
+    return {"token":token,"week":safe}
+
+
+@app.post("/api/plans/{plan_id}/weeks/{week}/regenerate/accept")
+def accept_week(plan_id: str, week: int, body: AcceptPreview,owner: str=Depends(current_user),db: Database=Depends(get_db)):
+    plan = owned(plan_id,owner,db)
+    idx,w = editable_week(plan,week)
+    revision,candidate = previews.recall(owner,plan_id,week,body.token)
+    replacement = {**candidate,"notes":w.get("notes","")}
+    result = db.plans.update_one({"_id":plan["_id"],"owner":owner,"updated_at":revision},
+                                 {"$set":{f"weeks.{idx}":replacement,"updated_at":timestamp()}})
+    if not result.matched_count:
+        raise HTTPException(409,"Plan changed. Request a fresh preview.")
+    previews.discard(owner,body.token)
+    return public_plan(owned(plan_id,owner,db))
 
 
 @app.post("/api/plans/{plan_id}/share")

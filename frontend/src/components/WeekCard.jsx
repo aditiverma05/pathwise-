@@ -1,3 +1,4 @@
+import WeekPreview from "../WeekPreview";
 import WeekWork from "../WeekWork";
 import {request} from "../api";
 import { useState } from "react";
@@ -114,6 +115,7 @@ export default function WeekCard({
         </ul>
       </section>
 
+      <WeekPreview week={week} planId={planId} setPlan={setPlan}/>
       <QuizPanel
         key={`${planId}-${week.week}`}
         planId={planId}

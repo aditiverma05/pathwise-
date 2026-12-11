@@ -47,3 +47,11 @@ class WeekPatch(BaseModel):
     task_done: list[StrictBool] | None = Field(None,max_length=100)
     status: Literal["not_started","in_progress","completed"] | None = None
     notes: str | None = Field(None,max_length=5000)
+
+
+class Regenerate(BaseModel):
+    instruction: str = Field("",max_length=300)
+
+
+class AcceptPreview(BaseModel):
+    token: str = Field(min_length=1,max_length=100)

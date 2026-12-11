@@ -17,6 +17,7 @@ def build_prompt(
     weak_topics: list[str] | None = None,
     hours_per_week: int = 5,
     language: str = "English",
+    instruction: str = "",
 ) -> str:
     """Build the curriculum generation prompt demanding strict JSON output."""
     end_week = start_week + weeks - 1
@@ -40,6 +41,7 @@ def build_prompt(
         f"Generate exactly {weeks} week(s), numbered from week {start_week} to week {end_week}.\n"
         f"Difficulty level: {level} ({level_meaning}).\n"
         f"{revise_note}"
+        f"{instruction}\n"
         f"Each week must include 3-4 topics, exactly 3 assignment tasks, and 2-3 rubric points.\n"
         f"Each week must also include a quiz of exactly 5 multiple-choice questions:\n"
         f"- Each question must have exactly 4 options.\n"

@@ -113,3 +113,96 @@ def test_password_and_delete_account(client):
     db=main.app.dependency_overrides[get_db]()
     for collection in ("users","sessions","plans","activity","shares"):
         assert db[collection].count_documents({})==0
+
+
+def test_rate_limit_is_persistent_and_per_user(client,monkeypatch):
+    monkeypatch.setenv("AI_CALLS_PER_HOUR","1")
+    _create_plan(client)
+    other=client.post("/api/plans",json={"topic":"Music","level":"easy","weeks":3})
+    assert other.status_code==429 and int(other.headers["Retry-After"])>0
+    client.post("/api/auth/register",json={"email":"music@example.test","password":"second-password"})
+    _create_plan(client)
+
+
+def test_bad_generation_retries_only_once(client,monkeypatch):
+    import main
+    original=main.call_llm
+    calls=[]
+    def flaky(prompt):
+        calls.append(prompt)
+        if len(calls)==1:
+            return {"weeks":[]}
+        return original(prompt)
+    monkeypatch.setattr(main,"call_llm",flaky)
+    _create_plan(client)
+    assert len(calls)==2
+    monkeypatch.setattr(main,"call_llm",lambda prompt: {})
+    res=client.post("/api/plans",json={"topic":"Art","level":"easy","weeks":3})
+    assert res.status_code==502
+
+
+def test_seed_builds_two_plans_without_ai():
+    import mongomock
+    from seed_demo import sample_plans
+    from database import ensure_indexes
+    db=mongomock.MongoClient().demo
+    ensure_indexes(db)
+    sample_plans(db,"demo@example.com")
+    assert db.plans.count_documents({})==2
+    assert db.plans.count_documents({"weeks.status":"completed"})==1
+    assert db.shares.index_information()["token_1"]["unique"]
+
+
+def test_preview_is_private_and_only_accept_persists(client,monkeypatch):
+    import main
+    from test_api import _make_week
+    p=plan_url(client)
+    before=client.get(p).json()
+    candidate=_make_week(1)
+    candidate["theme"]="New direction"
+    monkeypatch.setattr(main,"call_llm",lambda prompt: {"title":"Preview","weeks":[candidate]})
+    route=p+"/weeks/1/regenerate"
+    preview=client.post(route,json={"instruction":"More examples"}).json()
+    assert preview["week"]["theme"]=="New direction"
+    assert "answer" not in preview["week"]["quiz"][0]
+    assert client.get(p).json()==before
+    assert client.post(route+"/accept",json={"token":preview["token"]}).json()["weeks"][0]["theme"]=="New direction"
+    assert client.post(route+"/accept",json={"token":preview["token"]}).status_code==409
+
+
+@pytest.mark.parametrize("finish",["graded","completed"])
+def test_preview_cannot_replace_finished_week(client,monkeypatch,finish):
+    import main
+    from test_api import _make_week
+    p=plan_url(client)
+    monkeypatch.setattr(main,"call_llm",lambda prompt:{"weeks":[_make_week(1)]})
+    route=p+"/weeks/1/regenerate"
+    token=client.post(route,json={}).json()["token"]
+    if finish=="graded":
+        client.post(p+"/weeks/1/quiz",json={"answers":[0]*5})
+    else:
+        client.patch(p+"/weeks/1",json={"status":"completed"})
+    assert client.post(route+"/accept",json={"token":token}).status_code==409
+    assert client.post(route,json={}).status_code==409
+
+
+def test_adaptation_preserves_later_learner_work(client):
+    p=plan_url(client)
+    client.patch(p+"/weeks/2",json={"notes":"keep this"})
+    res=client.post(p+"/adapt",json={"completed_week":1,"score":80,"feedback":"just_right"})
+    assert res.status_code==409
+    assert client.get(p).json()["weeks"][1]["notes"]=="keep this"
+
+
+def test_migration_distinguishes_graded_and_completed_weeks():
+    import mongomock
+    from test_api import _make_week
+    from database import ensure_indexes
+    db=mongomock.MongoClient().legacy
+    weeks=[_make_week(1),_make_week(2)]
+    weeks[1]["quiz_result"]={"score":80}
+    db.plans.insert_one({"owner":"reader","weeks":weeks,"history":[{"completed_week":1,"at":"2020-01-01"}]})
+    ensure_indexes(db)
+    updated=db.plans.find_one()
+    assert updated["owner_id"]=="reader"
+    assert [w["status"] for w in updated["weeks"]]==["completed","in_progress"]

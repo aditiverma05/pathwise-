@@ -14,7 +14,12 @@ from database import get_db
 
 router = APIRouter(prefix="/api/auth")
 COOKIE = "pathwise_session"
+LEGACY_COOKIE = "curriculum_session"
 DAYS = 7
+
+
+def session_token(request):
+    return request.cookies.get(COOKIE) or request.cookies.get(LEGACY_COOKIE)
 
 
 class Credentials(BaseModel):
@@ -31,7 +36,7 @@ def token_key(token):
 
 
 def current_user(request: Request, db: Database = Depends(get_db)):
-    token = request.cookies.get(COOKIE)
+    token = session_token(request)
     session = db.sessions.find_one({"_id": token_key(token), "expires": {"$gt": datetime.now(timezone.utc)}}) if token else None
     if not session:
         raise HTTPException(401, "Sign in to continue.")
@@ -43,6 +48,10 @@ def start_session(email, request, response, db):
     token = secrets.token_urlsafe(32)
     db.sessions.insert_one({"_id": token_key(token), "email": email,
                             "expires": datetime.now(timezone.utc) + timedelta(days=DAYS)})
+    previous = session_token(request)
+    if previous:
+        db.sessions.delete_one({"_id":token_key(previous)})
+    response.delete_cookie(LEGACY_COOKIE,path="/api")
     response.set_cookie(COOKIE, token, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https" or os.getenv("COOKIE_SECURE") == "1",
                         max_age=DAYS*86400, path="/api")
@@ -54,7 +63,7 @@ def register(body: Credentials, request: Request, response: Response, db: Databa
     email = body.email.casefold()
     salt = secrets.token_bytes(16)
     try:
-        db.users.insert_one({"_id": email, "salt": salt, "hash": password_hash(body.password.get_secret_value(), salt)})
+        db.users.insert_one({"_id": email, "email":email, "salt": salt, "hash": password_hash(body.password.get_secret_value(), salt)})
     except DuplicateKeyError:
         raise HTTPException(409, "An account already uses this email.")
     return start_session(email, request, response, db)
@@ -78,8 +87,9 @@ def me(email: str = Depends(current_user), db: Database = Depends(get_db)):
 
 @router.post("/logout")
 def logout(request: Request, response: Response, db: Database = Depends(get_db)):
-    token = request.cookies.get(COOKIE)
+    token = session_token(request)
     if token:
         db.sessions.delete_one({"_id": token_key(token)})
     response.delete_cookie(COOKIE, path="/api")
+    response.delete_cookie(LEGACY_COOKIE, path="/api")
     return {"signed_out": True}

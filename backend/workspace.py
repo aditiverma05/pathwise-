@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from pydantic import BaseModel, Field, SecretStr
 from pymongo.database import Database
 
-from auth import COOKIE, current_user, password_hash, token_key
+from auth import COOKIE, LEGACY_COOKIE, session_token, current_user, password_hash, token_key
 from database import get_db
 
 router = APIRouter(prefix="/api")
@@ -126,17 +126,20 @@ def change_password(body: ChangePassword, request: Request, owner: str=Depends(c
     result = db.users.update_one({"_id":owner,"hash":old["hash"]},{"$set":{"salt":salt,"hash":password_hash(body.new_password.get_secret_value(),salt)}})
     if not result.matched_count:
         raise HTTPException(409,"Password changed. Try again.")
-    db.sessions.delete_many({"email":owner,"_id":{"$ne":token_key(request.cookies[COOKIE])}})
+    db.sessions.delete_many({"email":owner,"_id":{"$ne":token_key(session_token(request))}})
     return {"saved":True}
 
 
 @router.delete("/account")
 def delete_account(body: Password,response: Response, owner: str=Depends(current_user), db: Database=Depends(get_db)):
     verify_password(db, owner, body)
+    from previews import discard
+    discard(owner)
     db.plans.delete_many({"owner":owner})
     for collection in ("activity","shares","ai_usage"):
         db[collection].delete_many({"user_id":owner})
     db.sessions.delete_many({"email":owner})
     db.users.delete_one({"_id":owner})
     response.delete_cookie(COOKIE,path="/api")
+    response.delete_cookie(LEGACY_COOKIE,path="/api")
     return {"deleted":True}

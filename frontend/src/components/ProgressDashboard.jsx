@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { getProgress } from "../api.js";
 
 const LEVEL_COLORS = {
-  easy: "#16a34a",
-  medium: "#d97706",
-  hard: "#dc2626",
+  easy: "var(--easy)",
+  medium: "var(--medium)",
+  hard: "var(--hard)",
 };
 
 function getLevelForWeek(levels, weekNum, fallbackLevel) {
@@ -23,22 +23,6 @@ function getLevelForWeek(levels, weekNum, fallbackLevel) {
 export default function ProgressDashboard({ plan }) {
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState("");
-
-  // Recompute scored weeks count so dashboard refreshes after quizzes or manual adaptations.
-  const scoredWeeksCount = (() => {
-    const scored = new Set();
-    for (const w of plan.weeks || []) {
-      if (w.quiz_result && typeof w.quiz_result.score === "number") {
-        scored.add(w.week);
-      }
-    }
-    for (const h of plan.history || []) {
-      if (typeof h.score === "number") {
-        scored.add(h.completed_week);
-      }
-    }
-    return scored.size;
-  })();
 
   useEffect(() => {
     let active = true;
@@ -59,7 +43,7 @@ export default function ProgressDashboard({ plan }) {
     return () => {
       active = false;
     };
-  }, [plan.id, plan.updated_at, scoredWeeksCount]);
+  }, [plan.id, plan.updated_at]);
 
   if (error) {
     return (
@@ -75,7 +59,7 @@ export default function ProgressDashboard({ plan }) {
 
   const { scores, levels, summary, weak_topics: weakTopics } = progress;
 
-  if (scores.length === 0) {
+  if (scores.length === 0 && !summary.weeks_completed) {
     return (
       <section className="card progress-dashboard progress-empty">
         <h3>Progress Dashboard</h3>
@@ -175,7 +159,7 @@ export default function ProgressDashboard({ plan }) {
                     y1={y}
                     x2={width - padRight}
                     y2={y}
-                    stroke="#e2e8f0"
+                    stroke="var(--line)"
                     strokeWidth="1"
                   />
                   <text
@@ -183,7 +167,7 @@ export default function ProgressDashboard({ plan }) {
                     y={y + 4}
                     textAnchor="end"
                     fontSize="11"
-                    fill="#64748b"
+                    fill="var(--muted)"
                   >
                     {tick}
                   </text>
@@ -198,7 +182,7 @@ export default function ProgressDashboard({ plan }) {
                 y={height - 10}
                 textAnchor="middle"
                 fontSize="11"
-                fill="#64748b"
+                fill="var(--muted)"
               >
                 W{wk}
               </text>
@@ -207,7 +191,7 @@ export default function ProgressDashboard({ plan }) {
             {points.length > 1 && (
               <polyline
                 fill="none"
-                stroke="#2563eb"
+                stroke="var(--accent)"
                 strokeWidth="2.5"
                 points={polylinePoints}
               />
@@ -219,8 +203,8 @@ export default function ProgressDashboard({ plan }) {
                 cx={pt.x}
                 cy={pt.y}
                 r="6"
-                fill={LEVEL_COLORS[pt.level] || "#2563eb"}
-                stroke="#ffffff"
+                fill={LEVEL_COLORS[pt.level] || "var(--accent)"}
+                stroke="var(--surface)"
                 strokeWidth="2"
               >
                 <title>

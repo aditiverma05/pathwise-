@@ -94,7 +94,7 @@ export default function QuizPanel({ planId, week, onStart, onSubmitQuiz }) {
               <fieldset
                 key={qIdx}
                 className={`quiz-question ${statusClass}`}
-                disabled={isLocked}
+                disabled={isLocked || isSubmitting}
               >
                 <legend className="quiz-prompt">
                   {qIdx + 1}. {qItem.question}
@@ -116,7 +116,7 @@ export default function QuizPanel({ planId, week, onStart, onSubmitQuiz }) {
                           name={`week-${week.week}-q-${qIdx}`}
                           checked={answers[qIdx] === optIdx}
                           onChange={() => handleOptionChange(qIdx, optIdx)}
-                          disabled={isLocked}
+                          disabled={isLocked || isSubmitting}
                         />
                         <span>{opt}</span>
                       </label>
