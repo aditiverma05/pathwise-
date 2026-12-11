@@ -35,7 +35,7 @@ DEFAULT_ORIGINS = ("http://localhost:5173,http://localhost:5174,"
                    "http://127.0.0.1:5173,http://127.0.0.1:5174")
 ORIGINS = [o.strip() for o in os.getenv("FRONTEND_ORIGIN", DEFAULT_ORIGINS).split(",")]
 
-app = FastAPI(title="AI-Powered Adaptive Curriculum & Assignment Generator")
+app = FastAPI(title="Pathwise")
 
 app.include_router(router)
 
@@ -431,3 +431,10 @@ if (DIST / "index.html").is_file():
     @app.get("/logout", include_in_schema=False)
     def frontend():
         return FileResponse(DIST / "index.html")
+
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def unknown_page(path: str):
+        if path.startswith(("api/", "assets/")):
+            raise HTTPException(404, "Not found.")
+        return FileResponse(DIST / "index.html", status_code=404)

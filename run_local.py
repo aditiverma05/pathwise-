@@ -37,6 +37,7 @@ def main():
                     time.sleep(0.25)
             else:
                 sys.exit("Local MongoDB did not become ready.")
+        print("Pathwise is opening at http://127.0.0.1:8000", flush=True)
         import uvicorn
         os.environ["MONGODB_URI"] = URI
         sys.path.insert(0, str(ROOT / "backend"))

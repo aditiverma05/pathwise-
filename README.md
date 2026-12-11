@@ -1,4 +1,6 @@
-# AI-Powered Adaptive Curriculum & Assignment Generator
+# Pathwise
+
+A study plan that adapts to you.
 
 A full-stack web application built with **FastAPI**, **MongoDB**, **Groq (`openai/gpt-oss-120b`)**, and **React (Vite)**.
 

@@ -307,10 +307,10 @@ def test_get_progress_after_quiz_and_adaptation(client):
 
 def test_sessions_and_private_plans(client):
     plan = _create_plan(client)
-    old_session = client.cookies.get("curriculum_session")
+    old_session = client.cookies.get("pathwise_session")
     assert client.post("/api/auth/logout").status_code == 200
     assert client.get("/api/plans").status_code == 401
-    client.cookies.set("curriculum_session", old_session)
+    client.cookies.set("pathwise_session", old_session)
     assert client.get("/api/auth/me").status_code == 401
     client.cookies.clear()
     creds = {"email": "other@example.test", "password": "second-password"}

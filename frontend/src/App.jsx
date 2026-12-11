@@ -1,15 +1,14 @@
+import {Brand,Trail,Navigation,Modal,Button,ProgressRing,Skeleton,Toast} from "./ui.jsx";
 import { useEffect, useState } from "react";
 import { request, createPlan, listPlans, deletePlan, getPlan, adaptPlan, submitQuiz } from "./api.js";
 import PlanForm from "./components/PlanForm.jsx";
 import PlanView from "./components/PlanView.jsx";
 
 const path = location.pathname.replace(/\/$/, "") || "/";
+const routeTitles={"/":"Library","/new":"New plan","/register":"Create account","/login":"Sign in","/logout":"Sign out"};
+document.title=(routeTitles[path] || (path.startsWith("/plans/")?"Study plan":"Page unavailable"))+" | Pathwise";
 const isAuth = ["/login", "/register"].includes(path);
 const planId = path.match(/^\/plans\/([a-f\d]{24})$/i)?.[1];
-
-function Brand() {
-  return <a className="brand" href="/"><span aria-hidden="true">≋</span> Folio</a>;
-}
 
 function Account({ register }) {
   const [busy, setBusy] = useState(false);
@@ -27,7 +26,7 @@ function Account({ register }) {
   return <main className="account">
     <section className="cover"><Brand/><div className="cover-copy"><p className="eyebrow">Personal study planner</p>
       <h1>A study plan<br/>of your own.</h1><p>Turn a topic into weekly assignments and quizzes. Shape the next week around what you learn.</p></div>
-      <div className="books" aria-hidden="true"><i/><i/><i/><i/><i/></div></section>
+      <Trail/></section>
     <section className="account-form"><h2>{register ? "Create an account" : "Welcome back"}</h2>
       <p>{register ? "Start your personal study library." : "Sign in to your study library."}</p>
       <form onSubmit={submit}><label>Email address<input type="email" autoComplete="email" name="email" maxLength={254} required/></label>
@@ -35,7 +34,7 @@ function Account({ register }) {
       {register && <small>Use at least 8 characters.</small>}
       {error && <p role="alert" className="inline-error">{error}</p>}
       <button className="action" disabled={busy}>{busy ? "Please wait…" : register ? "Create account" : "Sign in"}</button></form>
-      <a href={register ? "/login" : "/register"}>{register ? "Already have an account? Sign in" : "New to Folio? Create an account"}</a>
+      <a href={register ? "/login" : "/register"}>{register ? "Already have an account? Sign in" : "New to Pathwise? Create an account"}</a>
     </section></main>;
 }
 
@@ -49,7 +48,8 @@ export default function App() {
   useEffect(() => {
     let active = true;
     async function load() {
-      if (isAuth) return;
+      if (!routeTitles[path] && !planId) return <main><h1>Page unavailable</h1><a href="/">Return home</a></main>;
+  if (isAuth) return;
       try {
         const account = await request("/api/auth/me");
         if (!active) return;
@@ -77,8 +77,10 @@ export default function App() {
     catch (err) { setError(err.message); setBusy(false); }
   }
 
+  const [pending,setPending]=useState(null);
   async function remove(item) {
-    if (!window.confirm('Delete "' + item.title + '" and its progress?')) return;
+    setPending(null);
+
     try { await deletePlan(item.id); setPlans(prev => prev.filter(p => p.id !== item.id)); }
     catch (err) { setError(err.message); }
   }
@@ -97,22 +99,20 @@ export default function App() {
     };
   }
 
+  if (!routeTitles[path] && !planId) return <main><h1>Page unavailable</h1><a href="/">Return home</a></main>;
   if (isAuth) return <Account register={path === "/register"}/>;
-  return <><header className="mast"><Brand/><nav aria-label="Workspace">
-    <a href="/" aria-current={path === "/" ? "page" : undefined}>Library</a>
-    <a href="/new" aria-current={path === "/new" ? "page" : undefined}>New plan</a>
-    <a href="/logout">Sign out</a></nav></header>
+  return <><Navigation links={[['Library','/'],['New plan','/new'],['Sign out','/logout']]}/>{pending && <Modal title="Delete plan?" onClose={()=>setPending(null)}><p>{pending.title}</p><Button onClick={()=>remove(pending)}>Delete plan</Button></Modal>}
     <main className="workspace">
       {error && <p role="alert" className="alert alert-error">{error}</p>}
       {!user ? (!error && <p role="status">Opening your workspace…</p>) :
       path === "/" ? <><div className="page-heading"><div><p className="eyebrow">Study library</p><h1>My study plans</h1></div>
         <a className="action" href="/new">+ New plan</a></div>
         {plans === null ? !error && <p role="status">Loading plans…</p> : !plans.length ?
-        <section className="empty"><div className="books" aria-hidden="true"><i/><i/><i/><i/><i/></div><div><h2>Your library starts here.</h2>
+        <section className="empty"><Trail/><div><h2>Your library starts here.</h2>
         <p>Choose a topic, a goal, and how many weeks you want to study.</p><a href="/new">Create your first plan →</a></div></section> :
         <div className="library">{plans.map(item => <article className="volume" key={item.id}><span className={"badge badge-"+item.level}>{item.level}</span>
-          <h2><a href={"/plans/"+item.id}>{item.title}</a></h2><p>{item.topic}</p><footer><span>{item.total_weeks} weeks</span>
-          <button onClick={()=>remove(item)} aria-label={"Delete "+item.title}>Delete</button></footer></article>)}</div>}</> :
+          <ProgressRing value={item.progress || 0}/><h2><a href={"/plans/"+item.id}>{item.title}</a></h2><p>{item.topic}</p><footer><span>{item.total_weeks} weeks</span>
+          <button onClick={()=>setPending(item)} aria-label={"Delete "+item.title}>Delete</button></footer></article>)}</div>}</> :
       path === "/new" ? <><div className="page-heading"><div><p className="eyebrow">Plan builder</p><h1>Design your curriculum</h1></div></div>
       <PlanForm onSubmit={generate} onError={setError} isGenerating={busy}/></> :
       planId ? <><a href="/">← Study library</a>{plan ? <PlanView plan={plan} onAdapt={update(adaptPlan)} onSubmitQuiz={update(submitQuiz)}/> : !error && <p>Loading plan…</p>}</> :

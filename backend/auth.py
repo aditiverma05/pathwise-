@@ -13,7 +13,7 @@ from pymongo.errors import DuplicateKeyError
 from database import get_db
 
 router = APIRouter(prefix="/api/auth")
-COOKIE = "curriculum_session"
+COOKIE = "pathwise_session"
 DAYS = 7
 
 
