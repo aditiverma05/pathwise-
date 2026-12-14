@@ -4,13 +4,14 @@ const BASE_URL = import.meta.env.VITE_API_URL || "";
  * Send an HTTP request and throw the server's `detail` message on error.
  */
 export async function request(path, options = {}) {
+  const { headers, ...settings } = options;
   const response = await fetch(`${BASE_URL}${path}`, {
     credentials: "include",
     headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {}),
+      ...(settings.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...headers,
     },
-    ...options,
+    ...settings,
   });
 
   const data = await response.json().catch(() => null);
@@ -21,7 +22,7 @@ export async function request(path, options = {}) {
       if (Array.isArray(data.detail)) {
         message = data.detail.map((item) => item.msg || String(item)).join("; ");
       } else {
-        message = String(data.detail);
+        message = data.detail.message || String(data.detail);
       }
     }
     if (response.status === 401 && !path.startsWith("/api/auth/")) location.replace("/login");

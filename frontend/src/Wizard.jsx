@@ -12,6 +12,7 @@ export default function Wizard() {
       start_date: "",
       language: "English"
     }),
+    [files, setFiles] = useState([]),
     [step, go] = useState(1),
     [busy, start] = useState(false),
     [elapsed, tick] = useState(0),
@@ -44,12 +45,16 @@ export default function Wizard() {
     tick(0);
     fail("");
     try {
-      const item = await request("/api/plans", {
+      const settings = JSON.stringify({ ...data, start_date: data.start_date || null });
+      let body = settings;
+      if (files.length) {
+        body = new FormData();
+        body.append("settings", settings);
+        files.forEach(file => body.append("files", file));
+      }
+      const item = await request(files.length ? "/api/plans/from-pdf" : "/api/plans", {
         method: "POST",
-        body: JSON.stringify({
-          ...data,
-          start_date: data.start_date || null
-        }),
+        body,
         signal: controller.current.signal
       });
       location.assign("/plans/" + item.id);
@@ -65,8 +70,24 @@ export default function Wizard() {
     <Card>
       <form onSubmit={next}>{step === 1 ? <>
         <h2>Choose your goal</h2>
-        <label>Topic<input required maxLength={200} {...field("topic")} />
+        <label>Topic{files.length ? " (optional)" : ""}<input required={!files.length} maxLength={200} {...field("topic")} />
         </label>
+        <label>Study PDFs (optional)
+          <input type="file" accept=".pdf,application/pdf" multiple onChange={event => {
+            const selected = Array.from(event.target.files);
+            event.target.value = "";
+            if (selected.length > 3 || selected.some(file => !/\.pdf$/i.test(file.name) || !file.size || file.size > 5 * 1024 ** 2)) {
+              fail("Choose up to three nonempty PDFs, each 5 MB or smaller.");
+              return;
+            }
+            setFiles(selected);
+            fail("");
+          }} />
+        </label>
+        <p className="muted">PDFs need selectable text. Pathwise saves a private text excerpt to keep later adaptations based on the same material.</p>
+        {files.length > 0 && <ul>{files.map((file, i) => <li key={i}>{file.name}{" "}
+          <Button onClick={() => setFiles(files.filter((_, index) => index !== i))}>Remove</Button>
+        </li>)}</ul>}
         <div className="row">{["Python foundations", "Conversational Hindi", "Statistics"].map(x => <Button key={x} onClick={() => set({
               ...data,
               topic: x
@@ -88,7 +109,8 @@ export default function Wizard() {
               </div>
               </> : <>
               <h2>Review your plan</h2>
-              <h3>{data.topic}</h3>
+              <h3>{data.topic || "Uploaded study materials"}</h3>
+              {files.length > 0 && <p>Sources: {files.map(file => file.name).join(", ")}</p>}
               <p>{data.goal}</p>
               <p>{data.weeks} weeks · {data.level} · {data.language}</p>
               <p>{data.hours_per_week} hours over {data.days_per_week} days each week · {data.start_date || "Flexible start"}</p>

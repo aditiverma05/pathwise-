@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button, Card, Tabs, ProgressBar, Modal, Toast, Badge } from "./ui";
 import { request, adaptPlan, submitQuiz, deletePlan } from "./api";
+import Glossary from "./Glossary";
 import WeekCard from "./components/WeekCard";
 import ProgressDashboard from "./components/ProgressDashboard";
 export default function Detail({
@@ -56,11 +57,17 @@ export default function Detail({
   return <>
     <a href="/library">Study library</a>
     <h1>{plan.title}</h1>
-    <Tabs items={["Overview", "Weeks", "Progress", "Settings"]} current={tab} onChange={select} />{tab === "Overview" ? <>
+    <Tabs items={["Overview", "Weeks", "Progress", "Glossary", "Settings"]} current={tab} onChange={select} />{tab === "Overview" ? <>
     <Card>
       <Badge>{plan.level}</Badge>
       <h2>{plan.goal}</h2>
       <p>{plan.total_weeks} weeks · {plan.language || "English"} · {plan.hours_per_week || 5} hours per week</p>
+      {plan.pdf_sources && <section>
+        <h3>Study sources</h3>
+        <p>{plan.pdf_sources.sources.map(source => source.filename).join(", ")}</p>
+        {plan.pdf_sources.truncated && <p>Only the first 24,000 characters were used.</p>}
+        {plan.pdf_sources.skipped_files.map((file, i) => <p key={i}>{file.filename}: {file.reason}</p>)}
+      </section>}
       <ProgressBar value={plan.progress || 0} />
       <p>{plan.progress || 0}% complete</p>
     </Card>
@@ -70,7 +77,7 @@ export default function Detail({
     <summary>Week {w.week} · {w.theme} <Badge>{(w.status || "not_started").replaceAll("_", " ")}</Badge>
     </summary>
     <WeekCard key={JSON.stringify([w.theme, w.assignment, w.quiz])} week={w} planId={plan.id} totalWeeks={plan.total_weeks} setPlan={setPlan} onAdapt={update(adaptPlan)} onSubmitQuiz={update(submitQuiz)} />
-    </details>) : tab === "Progress" ? <ProgressDashboard plan={plan} /> : <Card>
+    </details>) : tab === "Progress" ? <ProgressDashboard plan={plan} /> : tab === "Glossary" ? <Glossary url={url + "/glossary"} /> : <Card>
     <h2>Plan settings</h2>
     <form onSubmit={rename}>
       <label>Plan title<input name="title" defaultValue={plan.title} required maxLength={200} />

@@ -111,3 +111,17 @@ Indexes cover unique user email, session expiry, plan owner and descending updat
 From `backend`, run `python -m pytest tests -q` with the environment activated. From `frontend`, run `npm.cmd run build`. Tests use mongomock and deterministic provider responses. Browser verification used Edge with a real local MongoDB, seeded study data and live Groq for generation.
 
 See [browser verification](screenshots/verification.md) for the page matrix and screenshots. Live elapsed times from one successful English arithmetic plan of each length were **12.29 s for 4 weeks** and **118.23 s for 12 weeks**. These include provider wait time and persistence. They are individual observed runs.
+
+## PDF-grounded glossary
+
+Open a saved plan and choose **Glossary**. Upload one to three PDFs, up to 5 MB each. The files need at least 200 extracted characters in total. The agent submits up to 24,000 characters of page text to Groq and checks the term and meaning against the cited quote. It stores the verified entries and source metadata on the private plan. Original files and full extracted text are not stored. Shared outlines, print views, and calendar exports omit the glossary.
+
+For a success example, upload a PDF with at least 200 characters of selectable study notes and the sentence "Photosynthesis converts light energy into chemical energy." A verified entry can display **Photosynthesis**, the meaning "converts light energy into chemical energy", the source sentence, filename and page number. A blank or image-only PDF shows a selectable-text error and does not spend AI quota. A failed replacement leaves the prior glossary available. Some unreadable or textless files can be skipped when the rest provide enough text.
+
+The owner-only endpoint is /api/plans/{id}/glossary. POST accepts multipart parts named files and returns the saved result. GET returns that result or null. DELETE removes the saved glossary. Run python -m pytest tests/test_glossary.py -q from backend for the mocked provider tests.
+
+## Generate a study plan from a PDF
+
+In **New plan**, select up to three PDFs of 5 MB each. The topic is optional when files are attached. Choose difficulty and duration as usual. PDFs need at least 200 selectable characters in total. Scanned documents may need OCR first.
+
+The backend sends up to 24,000 characters of extracted text to Groq as curriculum context. It saves that excerpt privately for subsequent adaptations and single-week regeneration. The original PDF files are not stored. The plan overview shows source names and any skipped files or truncation. AI-generated plan content is structurally validated, while the Glossary feature separately verifies its quoted definitions.
